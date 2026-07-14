@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <title>Fermi-Aufgabe: Haus streichen | XR Blocks</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <link type="text/css" rel="stylesheet" href="https://xrblocks.github.io/css/xr.css" />
+    <script>
+      window.litDisableBundleWarning = true;
+    </script>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/",
+          "troika-three-text": "https://cdn.jsdelivr.net/gh/protectwise/troika@028b81cf308f0f22e5aa8e78196be56ec1997af5/packages/troika-three-text/src/index.js",
+          "troika-three-utils": "https://cdn.jsdelivr.net/gh/protectwise/troika@v0.52.4/packages/troika-three-utils/src/index.js",
+          "troika-worker-utils": "https://cdn.jsdelivr.net/gh/protectwise/troika@v0.52.4/packages/troika-worker-utils/src/index.js",
+          "bidi-js": "https://esm.sh/bidi-js@%5E1.0.2?target=es2022",
+          "webgl-sdf-generator": "https://esm.sh/webgl-sdf-generator@1.1.1/es2022/webgl-sdf-generator.mjs",
+          "lit": "https://cdn.jsdelivr.net/gh/lit/dist@3/core/lit-core.min.js",
+          "lit/": "https://esm.run/lit@3/",
+          "@pmndrs/uikit": "https://cdn.jsdelivr.net/npm/@pmndrs/uikit@1.0.56/dist/index.min.js",
+          "@pmndrs/uikit-pub-sub": "https://cdn.jsdelivr.net/npm/@pmndrs/uikit-pub-sub@1.0.56/dist/index.min.js",
+          "@pmndrs/msdfonts": "https://cdn.jsdelivr.net/npm/@pmndrs/msdfonts@1.0.56/dist/index.min.js",
+          "@preact/signals-core": "https://cdn.jsdelivr.net/npm/@preact/signals-core@1.12.1/dist/signals-core.mjs",
+          "yoga-layout/load": "https://cdn.jsdelivr.net/npm/yoga-layout@3.2.1/dist/src/load.js",
+          "xrblocks": "https://cdn.jsdelivr.net/npm/xrblocks@0.16.0/build/xrblocks.js",
+          "xrblocks/addons/": "https://cdn.jsdelivr.net/npm/xrblocks@0.16.0/build/addons/",
+          "uiblocks": "https://cdn.jsdelivr.net/npm/xrblocks@0.16.0/build/addons/uiblocks/src/index.js"
+        }
+      }
+    </script>
+  </head>
+
+  <body>
+    <script type="module">
+      import 'xrblocks/addons/simulator/SimulatorAddons.js';
+      import * as THREE from 'three';
+      import * as xb from 'xrblocks';
+
+      /**
+       * Hauptklasse für das Fermi-Problem: Haus streichen.
+       * Generiert ein Haus, richtet die UI ein und überprüft die Schätzungen der Schüler.
+       */
+      class FermiHouseTask extends xb.Script {
+        constructor() {
+          super();
+          this.currentGuess = 3.0; // Startwert in Litern
+          this.isPainting = false;
+          this.paintProgress = 0;
+          this.initialColor = new THREE.Color(0xdddddd); // Ungestrichen (Grau)
+          this.targetColor = new THREE.Color(0xffcc00); // Gestrichen (Sonnengelb)
+        }
+
+        init() {
+          // Beleuchtung
+          this.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.5));
+          const directionalLight = new THREE.DirectionalLight(0xffffff, 2);
+          directionalLight.position.set(5, 10, 5);
+          this.add(directionalLight);
+
+          // Boden
+          const groundMat = new THREE.MeshStandardMaterial({ color: 0x4caf50, roughness: 1.0 });
+          const groundGeo = new THREE.PlaneGeometry(30, 30);
+          const ground = new THREE.Mesh(groundGeo, groundMat);
+          ground.rotation.x = -Math.PI / 2;
+          this.add(ground);
+
+          this.buildHouse();
+          this.buildUI();
+        }
+
+        buildHouse() {
+          this.houseGroup = new THREE.Group();
+          
+          // Materialien für ungestrichenes Haus
+          this.wallMat = new THREE.MeshStandardMaterial({ color: this.initialColor, roughness: 0.9 });
+          this.gableMat = new THREE.MeshStandardMaterial({ color: this.initialColor, roughness: 0.9 });
+          
+          // Maße: Breite 4m, Tiefe 5m, Höhe 3m
+          const wallGeo = new THREE.BoxGeometry(4, 3, 5);
+          const walls = new THREE.Mesh(wallGeo, this.wallMat);
+          walls.position.y = 1.5;
+          this.houseGroup.add(walls);
+
+          // Tür (1m x 2m) als Maßstab für die SuS
+          const doorMat = new THREE.MeshStandardMaterial({ color: 0x654321 });
+          const doorGeo = new THREE.BoxGeometry(1, 2, 0.1);
+          const door = new THREE.Mesh(doorGeo, doorMat);
+          door.position.set(0, 1, 2.51); // Leicht vor der Wand, damit es nicht flackert
+          this.houseGroup.add(door);
+
+          // Fenster (4 Stück, 1m x 1m)
+          const winMat = new THREE.MeshStandardMaterial({ color: 0x87ceeb });
+          const winGeo = new THREE.BoxGeometry(1, 1, 0.1);
+          
+          const positions = [
+            [-2.01, 1.5, 1, Math.PI / 2],  // Links vorne
+            [-2.01, 1.5, -1, Math.PI / 2], // Links hinten
+            [2.01, 1.5, 1, Math.PI / 2],   // Rechts vorne
+            [2.01, 1.5, -1, Math.PI / 2]   // Rechts hinten
+          ];
+
+          positions.forEach(pos => {
+            const win = new THREE.Mesh(winGeo, winMat);
+            win.position.set(pos[0], pos[1], pos[2]);
+            win.rotation.y = pos[3];
+            this.houseGroup.add(win);
+          });
+
+          // Giebel (Dreieck) auf Vorder- und Rückseite
+          const gableShape = new THREE.Shape();
+          gableShape.moveTo(-2, 0);
+          gableShape.lineTo(0, 1.5); // 1.5m hoch
+          gableShape.lineTo(2, 0);
+          
+          const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: 5, bevelEnabled: false });
+          gableGeo.translate(0, 0, -2.5); // Zentrieren
+          const gable = new THREE.Mesh(gableGeo, this.gableMat);
+          gable.position.y = 3; // Auf den Wänden platzieren
+          this.houseGroup.add(gable);
+
+          // Dach
+          const roofMat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+          const roofShape = new THREE.Shape();
+          // Leicht überstehendes Dach
+          roofShape.moveTo(-2.2, -0.1);
+          roofShape.lineTo(0, 1.6);
+          roofShape.lineTo(2.2, -0.1);
+          roofShape.lineTo(2.2, 0.1);
+          roofShape.lineTo(0, 1.8);
+          roofShape.lineTo(-2.2, 0.1);
+          roofShape.lineTo(-2.2, -0.1);
+
+          const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 5.4, bevelEnabled: false });
+          roofGeo.translate(0, 0, -2.7);
+          const roof = new THREE.Mesh(roofGeo, roofMat);
+          roof.position.y = 3;
+          this.houseGroup.add(roof);
+
+          // Haus vor dem Nutzer platzieren
+          this.houseGroup.position.set(0, 0, -6);
+          this.add(this.houseGroup);
+        }
+
+        buildUI() {
+          this.panel = new xb.SpatialPanel({
+            width: 1.6,
+            height: 1.2,
+            backgroundColor: '#2b2b2bEE',
+          });
+          // Panel leicht links vor dem User platzieren, damit das Haus sichtbar bleibt
+          this.panel.position.set(-1.5, 1.5, -2.5);
+          this.panel.lookAt(0, 1.5, 0);
+          this.add(this.panel);
+
+          const grid = this.panel.addGrid();
+
+          // Titel
+          grid.addRow({ weight: 0.15 }).addText({
+            text: 'Fermi-Aufgabe: Haus streichen',
+            fontColor: '#ffcc00',
+            fontSize: 0.08
+          });
+
+          // Aufgabenstellung
+          grid.addRow({ weight: 0.35 }).addText({
+            text: 'Wie viel Liter Farbe brauchst du, um das komplette Haus (Außenwände inkl. Giebel, ohne Tür & Fenster) zu streichen?\n\nTipp: Die Haustür hat ein Standardmaß von ca. 2m x 1m. \n1 Liter Farbe reicht für etwa 10 m².',
+            fontSize: 0.045,
+            textAlign: 'left'
+          });
+
+          // Steuerung für Litereingabe
+          const inputRow = grid.addRow({ weight: 0.2 });
+          
+          this.minusBtn = inputRow.addCol({ weight: 0.25 }).addIconButton({ text: 'remove', fontSize: 0.3 });
+          this.guessText = inputRow.addCol({ weight: 0.5 }).addText({ text: `${this.currentGuess.toFixed(1)} Liter`, fontSize: 0.1, fontColor: '#ffffff' });
+          this.plusBtn = inputRow.addCol({ weight: 0.25 }).addIconButton({ text: 'add', fontSize: 0.3 });
+
+          this.minusBtn.onTriggered = () => {
+            this.currentGuess = Math.max(0, this.currentGuess - 0.5);
+            this.updateGuessText();
+          };
+          
+          this.plusBtn.onTriggered = () => {
+            this.currentGuess += 0.5;
+            this.updateGuessText();
+          };
+
+          // Überprüfen-Button
+          this.submitBtn = grid.addRow({ weight: 0.15 }).addTextButton({
+            text: 'Haus streichen!',
+            backgroundColor: '#4CAF50',
+            fontColor: '#ffffff'
+          });
+
+          // Feedback-Textfeld (anfangs leer)
+          this.feedbackText = grid.addRow({ weight: 0.15 }).addText({
+            text: '',
+            fontSize: 0.045,
+            fontColor: '#ffffff'
+          });
+
+          this.submitBtn.onTriggered = () => this.checkAnswer();
+        }
+
+        updateGuessText() {
+          this.guessText.setText(`${this.currentGuess.toFixed(1)} Liter`);
+        }
+
+        checkAnswer() {
+          if (this.isPainting) return; // Nichts tun, wenn schon gestrichen wird
+
+          // Mathematische Herleitung:
+          // Wände: (4m * 3m * 2) + (5m * 3m * 2) = 24 + 30 = 54 m²
+          // Giebel: (4m * 1.5m / 2) * 2 = 6 m²
+          // Abzug: Tür (2 m²) + 4 Fenster (4 * 1 m² = 4 m²) = -6 m²
+          // Gesamte zu streichende Fläche = 54 + 6 - 6 = 54 m²
+          // Farbe = 54 m² / 10 m²/L = 5.4 Liter.
+
+          const exactLiters = 5.4;
+
+          // Akzeptiere Schätzungen zwischen 4.5 und 6.5 Litern als "richtig" in einer Fermi-Aufgabe
+          if (this.currentGuess >= 4.5 && this.currentGuess <= 6.5) {
+            this.feedbackText.setText(`Super geschätzt! Exakt berechnet sind es 54 m² (5.4 Liter). Wir streichen!`);
+            this.submitBtn.disabled = true;
+            this.startPainting();
+          } else if (this.currentGuess < 4.5) {
+            this.feedbackText.setText(`Die Farbe reicht nicht! Schau dir die Tür nochmal als Maßstab an.`);
+          } else {
+            this.feedbackText.setText(`Zu viel Farbe! Du würdest einiges verschwenden. Rechne nochmal.`);
+          }
+        }
+
+        startPainting() {
+          this.isPainting = true;
+          this.paintProgress = 0;
+        }
+
+        update() {
+          // Animationsschleife für den Farbwechsel, wenn richtig geraten wurde
+          if (this.isPainting && this.paintProgress < 1) {
+            const deltaTime = xb.getDeltaTime();
+            this.paintProgress += deltaTime * 0.4; // Dauer ca. 2.5 Sekunden
+            
+            if (this.paintProgress > 1) {
+              this.paintProgress = 1;
+            }
+
+            // Lerp (Lineare Interpolation) der Farbe von Grau nach Gelb
+            const currentColor = this.initialColor.clone().lerp(this.targetColor, this.paintProgress);
+            this.wallMat.color.copy(currentColor);
+            this.gableMat.color.copy(currentColor);
+          }
+        }
+      }
+
+      document.addEventListener('DOMContentLoaded', function () {
+        const options = new xb.Options();
+        options.enableUI(); // Erlaubt die Interaktion mit Spatial Panels
+        options.setAppTitle('Fermi Haus');
+        
+        xb.add(new FermiHouseTask());
+        xb.init(options);
+      });
+    </script>
+  </body>
+</html>
